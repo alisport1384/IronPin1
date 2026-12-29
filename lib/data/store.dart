@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'app_logger.dart';
 import 'fast_cache.dart';
@@ -40,6 +41,19 @@ const _rangeIndexSchema = [
   'CREATE INDEX IF NOT EXISTS range_index_offer ON range_index(endpoint, id, fetched_at)',
 ];
 
+/// Thrown when the local database cannot be opened even after the recovery
+/// ladder in [MarketStore.open]. Carries the failing stage and the original
+/// error so the startup screen can show the real reason instead of a generic
+/// "check free space" message. The main database file is never modified by
+/// the ladder.
+class MarketStoreOpenException implements Exception {
+  MarketStoreOpenException(this.stage, this.cause);
+  final String stage;
+  final Object cause;
+  @override
+  String toString() => 'MarketStoreOpenException($stage): $cause';
+}
+
 class MarketStore {
   final Database db;
   final String? dbPath;
@@ -70,6 +84,30 @@ class MarketStore {
       {String? dbPath, DatabaseFactory? factory}) async {
     final f = factory ?? databaseFactory;
     final p = dbPath ?? path.join(await getDatabasesPath(), 'ironpin.db');
+    Object? firstError;
+    try {
+      return await _openConfigured(f, p);
+    } catch (e) {
+      firstError = e;
+    }
+    // A process killed mid-write can leave a -wal/-shm/-journal sidecar that
+    // SQLite refuses to replay. Rename them aside (never delete user data)
+    // and try once more; the main database file is left untouched.
+    if (await _quarantineSidecars(p)) {
+      try {
+        return await _openConfigured(f, p);
+      } catch (e) {
+        throw MarketStoreOpenException('after-wal-quarantine',
+            'first error: $firstError | retry error: $e');
+      }
+    }
+    throw MarketStoreOpenException('open', firstError);
+  }
+
+  /// Opens the database exactly as before; failures propagate to the
+  /// recovery ladder in [open].
+  static Future<MarketStore> _openConfigured(
+      DatabaseFactory f, String p) async {
     final db = await f.openDatabase(p,
         options: OpenDatabaseOptions(
             version: 8,
@@ -197,6 +235,26 @@ class MarketStore {
     return MarketStore(db, dbPath: p);
   }
 
+  /// Renames SQLite sidecar journals next to [p] to `*.quarantine-<millis>`.
+  /// Never deletes; returns true when at least one sidecar was moved.
+  static Future<bool> _quarantineSidecars(String p) async {
+    var moved = false;
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    for (final suffix in const ['-wal', '-shm', '-journal']) {
+      final f = File('$p$suffix');
+      try {
+        if (await f.exists()) {
+          await f.rename('$p$suffix.quarantine-$stamp');
+          moved = true;
+        }
+      } catch (_) {
+        // Held by another process or the filesystem refuses; the caller
+        // reports the original error instead of deleting anything.
+      }
+    }
+    return moved;
+  }
+
   /// Auxiliary mapping tables and consistency triggers that let [rangeIndexRows]
   /// read 100k+ archives without pulling or hashing JSON payloads on warm reads,
   /// while preserving schema version 8 and automatic invalidation on direct SQL
@@ -308,11 +366,20 @@ class MarketStore {
     if (payloads.isEmpty) {
       return <Quote>[];
     }
-    final decoded = payloads.length <= 200
-        ? _decodeQuotes(payloads)
-        : await compute(_decodeQuotes, payloads);
-    final quotes =
-        decoded.where((q) => q.isEligibleOffer).toList(growable: false);
+    // Decode in bounded chunks instead of one giant isolate hop: for very
+    // large archives (100k+ rows) a single compute() call copies the whole
+    // payload list across the isolate boundary and is a prime suspect for
+    // out-of-memory failures on phones.
+    final quotes = <Quote>[];
+    const decodeChunk = 5000;
+    for (var offset = 0; offset < payloads.length; offset += decodeChunk) {
+      final end = (offset + decodeChunk).clamp(0, payloads.length);
+      final slice = payloads.sublist(offset, end);
+      final part = slice.length <= 200
+          ? _decodeQuotes(slice)
+          : await compute(_decodeQuotes, slice);
+      quotes.addAll(part.where((q) => q.isEligibleOffer));
+    }
     if (endpoint == null &&
         path != null &&
         cacheToken != null &&

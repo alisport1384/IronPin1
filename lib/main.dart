@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:path/path.dart' as path;
+import 'package:sqflite/sqflite.dart';
 import 'data/controller.dart';
 import 'data/background_scan.dart';
 import 'data/store.dart';
@@ -84,14 +87,43 @@ class Bootstrap extends StatefulWidget {
 
 class _BootstrapState extends State<Bootstrap> {
   MarketController? controller;
-  String? error;
+  Object? error;
+  bool recovering = false;
   @override
   void initState() {
     super.initState();
     start();
   }
 
+  /// Explicit user action. Renames the unreadable database aside (never
+  /// deletes anything) and starts with a fresh, empty database; prices can be
+  /// restored from the in-app backup afterwards.
+  Future<void> _emergencyRecover() async {
+    setState(() => recovering = true);
+    try {
+      final dbPath = path.join(await getDatabasesPath(), 'ironpin.db');
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+        final f = File('$dbPath$suffix');
+        if (await f.exists()) {
+          await f.rename('$dbPath$suffix.corrupt-$stamp');
+        }
+      }
+      setState(() {
+        error = null;
+        controller = null;
+      });
+      await start();
+    } catch (e, stack) {
+      AppLogger.instance.capture(e, stack, section: 'startup');
+      if (mounted) setState(() => error = e);
+    } finally {
+      if (mounted) setState(() => recovering = false);
+    }
+  }
+
   Future<void> start() async {
+    setState(() => error = null);
     try {
       final store = await MarketStore.open();
       final c = MarketController(store);
@@ -108,10 +140,7 @@ class _BootstrapState extends State<Bootstrap> {
       setState(() => controller = c);
     } catch (e, stack) {
       AppLogger.instance.capture(e, stack, section: 'startup');
-      if (mounted) {
-        setState(() => error =
-            'پایگاه داده یا فایل‌های برنامه باز نشد. فضای خالی دستگاه را بررسی کنید.');
-      }
+      if (mounted) setState(() => error = e);
     }
   }
 
@@ -139,8 +168,45 @@ class _BootstrapState extends State<Bootstrap> {
                     const SizedBox(height: 16),
                     if (error == null)
                       const CircularProgressIndicator()
-                    else
-                      Text(error!, textAlign: TextAlign.center)
+                    else ...[
+                      const Text(
+                          'پایگاه داده یا فایل‌های برنامه باز نشد.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 6),
+                      const Text(
+                          'فضای خالی دستگاه لزوماً مشکل نیست؛ علت واقعی پایین نوشته شده است.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 11, color: Colors.black54)),
+                      const SizedBox(height: 10),
+                      SelectableText('${error!}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 11, color: Colors.black54)),
+                      const SizedBox(height: 14),
+                      FilledButton.icon(
+                        onPressed: recovering ? null : () => start(),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('تلاش دوباره'),
+                      ),
+                      if (error is MarketStoreOpenException) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed:
+                              recovering ? null : () => _emergencyRecover(),
+                          icon: const Icon(Icons.build_outlined),
+                          label: const Text(
+                              'بازیابی اضطراری (بدون حذف دادهٔ قبلی)'),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                            'فایل قبلی حذف نمی‌شود؛ با پسوند .corrupt-… در کنار پایگاه داده نگه می‌ماند. پس از باز شدن برنامه، داده‌ها را از بخش «بکاپ / بازیابی» برگردانید.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                fontSize: 11, color: Colors.black45)),
+                      ],
+                    ]
                   ]))));
 }
 
