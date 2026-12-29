@@ -276,6 +276,11 @@ void main() {
   testWidgets(
       'undated or unpriced rows are not offered as candidates; a dated priced row is',
       (t) async {
+    // A very tall viewport: the whole page is built at once.
+    t.view.physicalSize = const Size(390, 4200);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
     final store = await t.runAsync(() => MarketStore.open(
         dbPath: inMemoryDatabasePath, factory: databaseFactoryFfi));
     await t.runAsync(() => store!.saveSnapshot('catalog', [
@@ -299,8 +304,6 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('ورق / پلیت / صفحه فولادی'));
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('تأیید و نمایش رنج'), 250,
-        scrollable: find.byType(Scrollable).first);
     await t.tap(find.text('تأیید و نمایش رنج'));
     await _settleRange(t);
     // A second real-time settle: the answer is rendered one frame after the
@@ -313,20 +316,11 @@ void main() {
     // user can never compare a price that does not exist. The list itself
     // appears only when the user asks for it.
     final show = find.textContaining('نمایش کاندیدها');
-    await t.scrollUntilVisible(show, 250,
-        scrollable: find.byType(Scrollable).first);
-    // The card section sits below the announcements list, so the scroll may
-    // stop with the button still outside the viewport: bring it in before
-    // tapping it.
     await t.ensureVisible(show);
     await t.pumpAndSettle();
     await t.tap(show);
     await t.pumpAndSettle();
     final candidates = find.textContaining('کاندیدهای همان کالا');
-    // Rows of a ListView are built lazily, so scroll to it before asserting —
-    // and bring it into the viewport, since the new button sits above it.
-    await t.scrollUntilVisible(candidates, 250,
-        scrollable: find.byType(Scrollable).first);
     await t.ensureVisible(candidates);
     await t.pumpAndSettle();
     await t.tap(candidates);

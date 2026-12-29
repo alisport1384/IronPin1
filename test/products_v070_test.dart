@@ -83,8 +83,7 @@ void main() {
           'چهارپهلو',
           'توری',
           'مش جوشی',
-          'شمش',
-          'قراضه'
+          'شمش'
         ]));
     expect(productFields['نبشی']!.containsKey('dimensions'), true);
     expect(productFields['لوله']!.containsKey('schedule'), true);

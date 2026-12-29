@@ -171,6 +171,7 @@ void main() {
       final tgId = finderEndpointOf(tgEntry)!.id;
       final disabledId = finderEndpointOf(disabledEntry)!.id;
 
+      // Sources are never disabled: the "off" request is ignored even here.
       sourceCtrl.finderSources = sourceCtrl.finder.acceptedEndpoints();
       await sourceCtrl.setEnabled(siteId, true);
       await sourceCtrl.setEnabled(tgId, true);
@@ -205,8 +206,8 @@ void main() {
           containsAll([siteId, tgId, disabledId]));
       expect(targetCtrl.enabled, containsAll([siteId, tgId]),
           reason: 'accepted finder sources enabled on source must be ON on target');
-      expect(targetCtrl.enabled.contains(disabledId), isFalse,
-          reason: 'explicitly disabled finder source on source stays OFF');
+      expect(targetCtrl.enabled.contains(disabledId), isTrue,
+          reason: 'sources are never disabled anywhere, even after restore');
     } finally {
       sourceCtrl.dispose();
       targetCtrl.dispose();

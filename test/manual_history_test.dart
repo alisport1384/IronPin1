@@ -166,7 +166,7 @@ void main() {
     } finally {
       await store.close();
     }
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
   test(
       'real schema-2 upgrade backfills indexed dates without touching payload/history/settings',
       () async {

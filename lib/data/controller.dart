@@ -400,9 +400,9 @@ class MarketController extends ChangeNotifier {
   Map<String, Map<String, Object?>> states = {};
   Map<String, dynamic> registry = {};
   List<String> cities = [];
-  // Every registered route is enabled from the first run. Only a route the user
-  // turns off later stays off (and a channel discovered from a public post is
-  // still opt-in, because it is a candidate, not a registered source).
+  // Sources are never disabled: every known endpoint is always enabled and
+  // always scanned (see the init-time lift above). setEnabled stays for the
+  // "add channel" path only.
   Set<String> enabled = {for (final e in endpoints) e.id};
   bool busy = false, ready = false, autoRefresh = false, disposed = false;
 
@@ -694,6 +694,16 @@ class MarketController extends ChangeNotifier {
       enabled.addAll(mashhadV072EndpointIds);
       upgradeWrites['mashhadSourcesVersion'] = '072';
     }
+    // Standing user decision: there is no such thing as a disabled source.
+    // Everything the app knows — registered routes, channels added by hand,
+    // sources Searcher-2 and the server delivered — is always active and is
+    // always scanned. Stored "off" choices are lifted on every start and the
+    // result is persisted; nothing can keep a source silent.
+    final allKnown = availableEndpoints.map((e) => e.id).toSet();
+    enabled.addAll(allKnown);
+    // Persisted on every start, not only when something was lifted: the copy
+    // on disk must never lag behind what the app actually scans.
+    upgradeWrites['enabled'] = jsonEncode(enabled.toList());
     if (upgradeWrites.isNotEmpty) {
       upgradeWrites['enabled'] = jsonEncode(enabled.toList());
       await store.setSettings(upgradeWrites);
@@ -1538,30 +1548,17 @@ class MarketController extends ChangeNotifier {
     historyChanged();
   }
 
+  /// Standing user decision: sources are never disabled. Asking to switch a
+  /// source off is recorded and ignored; every route the app knows stays in
+  /// the scan queue permanently.
   Future<void> setEnabled(String id, bool value) async {
-    if (value) {
-      enabled.add(id);
-    } else {
-      enabled.remove(id);
+    if (!value) {
+      unawaited(AppLogger.instance
+          .record('filter', 'source_disable_ignored', {'source': id}));
+      return;
     }
+    enabled.add(id);
     await store.setSetting('enabled', jsonEncode(enabled.toList()));
-    _notify();
-  }
-
-  /// One step for every source the list shows: the registered routes, the
-  /// channels added by hand or seen in posts, and the ones هوش جستجوگر ۲ got
-  /// accepted. «همه روشن» and «همه خاموش» act on all of them together, and
-  /// the choice is stored like any other, so a later run keeps it.
-  Future<void> setAllEnabled(bool value) async {
-    final ids = [for (final e in availableEndpoints) e.id];
-    if (value) {
-      enabled.addAll(ids);
-    } else {
-      enabled.removeAll(ids);
-    }
-    await store.setSetting('enabled', jsonEncode(enabled.toList()));
-    unawaited(AppLogger.instance.record('filter',
-        value ? 'all_sources_on' : 'all_sources_off', {'sources': ids.length}));
     _notify();
   }
 
@@ -1581,7 +1578,7 @@ class MarketController extends ChangeNotifier {
         return;
       }
       lastWatchScan = DateTime.now();
-      unawaited(refresh());
+      unawaited(refresh(forceLock: false));
     });
   }
 
@@ -1734,9 +1731,8 @@ class MarketController extends ChangeNotifier {
       throw StateError('اسکن در حال اجراست.');
     }
     externalScanMode = external;
-    // حالت خارجی فقط فید سرور را می‌خواند (منابع داخلی همه خاموش)؛ حالت
-    // داخلی همه منابع را دوباره روشن می‌کند.
-    await setAllEnabled(!external);
+    // حالت خارجی منابع داخلی را خاموش نمی‌کند؛ به جای اسکن مستقیم هر مسیر،
+    // فید سرور خوانده می‌شود. فهرست فعال دائماً «همهٔ منابع شناخته‌شده» است.
     if (external) {
       _finderTimer?.cancel();
       _finderTimer = null;
@@ -1921,7 +1917,8 @@ class MarketController extends ChangeNotifier {
     );
   }
 
-  Future<void> _refreshExternal({bool forceAll = false}) async {
+  Future<void> _refreshExternal(
+      {bool forceAll = false, bool forceLock = true}) async {
     refreshBlockedReason = '';
     if (busy || transferring || disposed) {
       refreshBlockedReason = busy ? 'نوسازی همین حالا در حال اجراست.' : '';
@@ -1930,7 +1927,7 @@ class MarketController extends ChangeNotifier {
     }
     String? lease;
     try {
-      lease = await store.acquireRefreshLock();
+      lease = await store.acquireRefreshLock(force: forceLock);
     } catch (error, stack) {
       AppLogger.instance.capture(error, stack, section: 'refresh_lock');
       refreshBlockedReason =
@@ -2090,7 +2087,10 @@ class MarketController extends ChangeNotifier {
     }
   }
 
-  Future<void> refresh({bool forceAll = false}) async {
+  /// [forceLock] skips the archive-level lease politely held for minutes by
+  /// a dead process, so a tap on the refresh button starts the scan NOW.
+  /// Background timers pass `false` and keep waiting their turn.
+  Future<void> refresh({bool forceAll = false, bool forceLock = true}) async {
     refreshBlockedReason = '';
     if (busy || transferring || disposed) {
       refreshBlockedReason = busy ? 'نوسازی همین حالا در حال اجراست.' : '';
@@ -2107,12 +2107,12 @@ class MarketController extends ChangeNotifier {
       if (busy || disposed) return;
     }
     if (externalScanMode) {
-      await _refreshExternal(forceAll: forceAll);
+      await _refreshExternal(forceAll: forceAll, forceLock: forceLock);
       return;
     }
     String? refreshLock;
     try {
-      refreshLock = await store.acquireRefreshLock();
+      refreshLock = await store.acquireRefreshLock(force: forceLock);
     } catch (error, stack) {
       AppLogger.instance.capture(error, stack, section: 'refresh_lock');
       refreshBlockedReason =

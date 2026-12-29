@@ -77,7 +77,7 @@ void main() {
     }
   });
   test(
-      'explicit all-ON migration enables all registered sources once and preserves later opt-out',
+      'no source can stay disabled: a restart re-enables every known route',
       () async {
     final store = await MarketStore.open(
         dbPath: inMemoryDatabasePath, factory: databaseFactoryFfi);
@@ -90,15 +90,14 @@ void main() {
     await c.init();
     expect(c.enabled, endpoints.map((e) => e.id).toSet());
     await c.setEnabled('fardad-sheet', false);
+    // «خاموش کردن منبع» دیگر معنا ندارد؛ درخواست نادیده گرفته می‌شود.
+    expect(c.enabled, endpoints.map((e) => e.id).toSet());
     c.dispose();
     final next = MarketController(store);
     await next.init();
     expect(
         next.enabled,
-        endpoints
-            .where((e) => e.id != 'fardad-sheet')
-            .map((e) => e.id)
-            .toSet());
+        endpoints.map((e) => e.id).toSet());
     next.dispose();
     await store.close();
   });

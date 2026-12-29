@@ -36,7 +36,7 @@ class _BackupPanelState extends State<BackupPanel> {
                           contentPadding: EdgeInsets.zero,
                           value: restoreSettings,
                           title: const Text(
-                              'تنظیمات کاربری بکاپ، از جمله روشن/خاموش بودن منابع، جایگزین شوند. وضعیت هوش جستجوگر ۲ در هر حالت از فایل برمی‌گردد.',
+                              'تنظیمات کاربری بکاپ جایگزین شوند؛ وضعیت هوش جستجوگر ۲ در هر حالت از فایل برمی‌گردد.',
                               style: TextStyle(fontSize: 12)),
                           onChanged: (v) =>
                               update(() => restoreSettings = v ?? false)),
@@ -112,11 +112,9 @@ class _BackupPanelState extends State<BackupPanel> {
           title: const Text('بکاپ کامل روی هارد و بازیابی بدون حذف'),
           children: [
             const Text(
-                'بکاپ شامل همهٔ قیمت‌های جاری، تمام تاریخچه، منابع، تنظیمات و وضعیت‌های همگام‌سازی است. با «ذخیره روی هارد/USB» محل ذخیره را در پنجرهٔ فایل Android انتخاب کنید. '
-                'بازیابی فقط ادغام می‌کند: قیمت‌ها و تاریخچهٔ فعلی پاک یا جایگزین نمی‌شوند؛ موارد تکراری کنار گذاشته می‌شوند و نسخهٔ جدیدتر مقدم است. '
-                'تنظیمات فعلی نیز پیش‌فرض حفظ می‌شوند؛ در صورت انتخاب گزینهٔ بازیابی تنظیمات، فقط تنظیمات کاربری از بکاپ جایگزین می‌شود. '
-                'فایل محلی ironpin.jsonl.gz (فشردهٔ gzip) است؛ فایل‌های ironpin.jsonl نسخهٔ قبلی هم بازیابی می‌شوند. بدون حساب یا ارسال به سرور. سقف کلی اندازه/تعداد ردیف ندارد، ولی هر رکورد حداکثر ۲ مگابایت است. بکاپ رمزگذاری‌شده نیست.',
-                style: TextStyle(fontSize: 11, height: 1.9)),
+                'بکاپ: قیمت‌ها، تاریخچه، منابع، تنظیمات و وضعیت همگام‌سازی؛ فرمت ironpin.jsonl.gz (gzip) — فایل‌های .jsonl نسخهٔ قبلی هم بازیابی می‌شوند. '
+                'بازیابی فقط ادغام می‌کند؛ چیزی حذف نمی‌شود. بدون حساب و بدون ارسال به سرور؛ رمزگذاری‌شده نیست.',
+                style: TextStyle(fontSize: 11, height: 1.8)),
             const SizedBox(height: 8),
             OutlinedButton.icon(
                 onPressed: working || widget.c.busy || widget.c.transferring

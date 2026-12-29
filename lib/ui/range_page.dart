@@ -10,6 +10,8 @@ import '../domain/money.dart';
 import '../domain/price_range.dart';
 import '../domain/tax_policy.dart';
 import '../domain/product_schema.dart';
+import '../domain/range_options.dart';
+import '../domain/product_text.dart';
 import 'calculator_page.dart';
 import 'common.dart';
 import 'tax_chip.dart';
@@ -91,15 +93,18 @@ class _RangePageState extends State<RangePage> {
   String _filteredForNeedle = '';
   List<Quote> _shownCache = const [];
   int _hiddenUnpricedCache = 0;
-  final fields = <String, TextEditingController>{};
+  /// «'همه (بدون محدودیت)'» is `''`; dropdowns write straight into this map.
+  final _values = <String, String>{};
+
+  /// Distinct values this device's archive actually holds, per field — added
+  /// to the standard catalogues (user picked «استاندارد + مقادیر آرشیو»).
+  final _archiveOptions = <String, Set<String>>{};
   final search = TextEditingController();
   @override
   void dispose() {
     if (calculating) RangeWorker.shared.dispose();
     generation++;
-    for (final c in [...fields.values, search]) {
-      c.dispose();
-    }
+    search.dispose();
     super.dispose();
   }
 
@@ -250,17 +255,52 @@ class _RangePageState extends State<RangePage> {
   }
 
   void select(String? value) {
-    for (final c in fields.values) {
-      c.dispose();
-    }
-    fields.clear();
+    _values.clear();
+    _archiveOptions.clear();
     family = value;
-    for (final key in productFields[value]?.keys ?? <String>[]) {
-      fields[key] = TextEditingController();
-    }
+    if (value != null) _collectArchiveOptions(value);
     basis = '';
     search.clear();
     invalidate();
+  }
+
+  /// A bounded pass over the active rows (never more than [_archiveScanLimit])
+  /// so a notation this archive actually uses stays pickable even when it is
+  /// not in the standard catalogues. Called on product selection, never on
+  /// the build hot path.
+  static const _archiveScanLimit = 3000;
+  void _collectArchiveOptions(String target) {
+    var scanned = 0;
+    for (final q in widget.c.quotes) {
+      if (scanned >= _archiveScanLimit) break;
+      final match = q.category == target ||
+          (q.category.isEmpty &&
+              ProductText.category(q.title) == target);
+      if (!match) continue;
+      scanned += 1;
+      final facts = ProductFacts.of(q).values;
+      for (final entry in productFields[target]!.keys) {
+        final v = (facts[entry] ?? '').trim();
+        if (v.isEmpty || v.length > 30) continue;
+        final bucket = _archiveOptions.putIfAbsent(entry, () => <String>{});
+        if (bucket.length < 30) bucket.add(v);
+      }
+    }
+  }
+
+  /// Standard catalogue (with family overrides) + archive-only values,
+  /// de-duplicated by the same normalization the matcher uses.
+  List<String> _optionsFor(String key) {
+    final base = rangeFieldOptionsFor(family!, key);
+    final extras = _archiveOptions[key] ?? const <String>{};
+    if (extras.isEmpty) return base;
+    final seen = {for (final o in base) specNorm(o)};
+    final merged = [
+      ...base,
+      for (final v in extras)
+        if (!seen.contains(specNorm(v))) v,
+    ];
+    return merged;
   }
 
   Future<void> confirm() async {
@@ -269,7 +309,7 @@ class _RangePageState extends State<RangePage> {
     revision = widget.c.historyRevision;
     final city = widget.c.selectedCity;
     final constraints = {
-      for (final e in fields.entries) e.key: e.value.text.trim()
+      for (final e in _values.entries) e.key: e.value.trim()
     };
     // The same scope of the same snapshot is answered from memory: no spinner,
     // no recomputation, and nothing is guessed — it is the answer already shown.
@@ -395,17 +435,23 @@ class _RangePageState extends State<RangePage> {
     };
   }
 
-  Widget input(String key) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: TextField(
-          key: ValueKey('$family:$key'),
-          controller: fields[key],
-          decoration: InputDecoration(
-              labelText: productFields[family]![key],
-              hintText: 'اختیاری؛ خالی یعنی همه',
-              helperText: 'عدد و واحد طبق منبع؛ مقدار نامعلوم حدس زده نمی‌شود',
-              suffixIcon: HelpBadge(topic: _rangeFieldTopic(key))),
-          onChanged: (_) => setState(invalidate)));
+  Widget input(String key) {
+    final options = _optionsFor(key);
+    return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: selectField(
+            productFields[family]![key]!,
+            _values[key] ?? '',
+            {
+              '': 'همه (بدون محدودیت)',
+              for (final o in options) o: o,
+            },
+            (v) => setState(() {
+                  _values[key] = v;
+                  invalidate();
+                }),
+            helpTopic: _rangeFieldTopic(key)));
+  }
   @override
   Widget build(BuildContext context) {
     // Refresh notifications never restart or starve a confirmed calculation.
@@ -454,11 +500,6 @@ class _RangePageState extends State<RangePage> {
                     const TextStyle(fontSize: 21, fontWeight: FontWeight.bold))),
         const HelpBadge(topic: 'range_stats', size: 17),
       ]),
-      const Text('نوع محصول ← مشخصات ← مود قیمت ← تأیید',
-          style: TextStyle(color: muted)),
-      const Text(
-          'مبنای تازگی: تاریخ اعلام نرخ/انتشار منبع؛ نه زمان دریافت. شهر سراسری از بخش اطلاعات اعمال می‌شود؛ دریافت منابع مستقل است.',
-          style: TextStyle(fontSize: 12, height: 1.8)),
       Row(children: [
         Expanded(
             child: Text(
@@ -489,14 +530,8 @@ class _RangePageState extends State<RangePage> {
               onPressed: () => setState(() => select(null)),
               child: const Text('تغییر محصول'))
         ]),
-        const Text(
-            'پیش‌فرض حداقلی است؛ فقط فیلدهایی را که می‌خواهید محدود شوند تکمیل کنید. مشخصات خالی شامل همه انواع و کارخانه‌هاست.',
-            style: TextStyle(fontSize: 12)),
-        if (family != null && productDefinitions.containsKey(family))
-          infoBox('تعریف $family', productDefinitions[family]!),
-        if (family == 'بولت')
-          infoBox('مقایسه تخصصی بولت و انکربولت',
-              'مشخصات ناقص در اعلام‌ها می‌ماند ولی وارد میانگین نمی‌شود. نوع، قطر، طول، طول و گام رزوه، جنس، گرید، پوشش و شمول متعلقات لازم است؛ انکر مکانیکی/شیمیایی به مدل و عمق کاشت صریح هم نیاز دارد. اختلاف مشخصات در گروه‌های جدا محاسبه می‌شود. این رنج، ظرفیت باربری یا مجوز جایگزینی انکرها نیست.'),
+        const Text('مشخصات خالی یعنی «همه».',
+            style: TextStyle(fontSize: 12, color: muted)),
         for (final key in entries.take(3)) input(key),
         if (entries.length > 3)
           ExpansionTile(
@@ -548,15 +583,11 @@ class _RangePageState extends State<RangePage> {
         if (error.isNotEmpty) infoBox('خطا', error, color: Colors.red),
         if (result != null) ...[
           if (revision != widget.c.historyRevision)
-            infoBox('داده جدید رسیده است',
-                'این نتیجه snapshot زمان تأیید است. برای محاسبه داده تازه دوباره تأیید کنید.'),
+            infoBox('داده جدید رسیده است', 'برای تازه‌سازی دوباره تأیید کنید.'),
           Text(
               'تا ${dateLabel(result!.at)} • ${fmt(result!.announcements.length)} اعلام یکتای مرتبط'),
-          infoBox('نرخ‌های اعلامی مطابق فیلتر شما',
-              'برند و محل تولید شرط نیستند. مشخصات تعیین‌نشده بدون محدودیت‌اند؛ مالیات، شرایط و نوع‌های مختلف ممکن است متفاوت باشند. واحدهای نامرتبط با هم میانگین نمی‌شوند. این نتیجه تضمین همسانی تمام مشخصات یا فاکتور نهایی نیست.'),
           if (result!.ranges.isEmpty)
-            infoBox('رنج عددی قابل مقایسه نداریم',
-                'اعلام‌های مرتبط در پایین باقی می‌مانند. مبلغ/واحد/ارز نامعلوم با حدس وارد آمار نمی‌شود.'),
+            infoBox('رنج عددی نداریم', 'اعلام‌های مرتبط در پایین باقی می‌مانند.'),
           // One card per product that has candidates, built from the same
           // candidate set as the statistics (Bug A): the product's own three
           // indicators (میانگین/بالاترین/پایین‌ترین), its own cost calculator —
@@ -887,8 +918,6 @@ class _RangeCostState extends State<RangeCost> {
           SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('محاسبه وزن از ابعاد'),
-              subtitle: const Text(
-                  'خاموش: ورود مستقیم مقدار؛ روشن: طول، عرض، ارتفاع یا وزن واحد متناسب با کالا'),
               value: geometry,
               onChanged: (v) => setState(() {
                     geometry = v;
@@ -944,10 +973,7 @@ class _RangeCostState extends State<RangeCost> {
               'هزینه برآوردی: ${fmt(TaxPolicy.apply(total!))} تومان',
               '${moneyWords(TaxPolicy.apply(total!))}'
                   '${weight == null ? '' : '\nوزن: ${fmt(weight!.kg, decimals: 3)} کیلوگرم • متراژ: ${fmt(weight!.metres, decimals: 3)} متر'}'),
-        infoBox(
-            'مبلغ کالا، نه فاکتور نهایی',
-            'مبلغ = مقدار × نرخ انتخابی. همان شرایط مالیات نرخ منبع حفظ می‌شود؛ '
-                'حمل، برش، خدمات و مالیات اضافه خودکار افزوده نمی‌شوند. وزن واقعی کارخانه/باسکول مبنای تسویه است. '
-                'تغییر مشخصات، قیمت کالای تازه تولید نمی‌کند.'),
+        infoBox('مبلغ کالا است، فاکتور نهایی نیست',
+            'مبلغ = مقدار × نرخ. حمل، برش، خدمات و مالیات اضافه خودکار افزوده نمی‌شود.'),
       ]);
 }

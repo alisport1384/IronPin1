@@ -81,14 +81,15 @@ void main() {
     expect(quotes.reads, lessThan(60000));
     await tester.pumpAndSettle(const Duration(milliseconds: 50),
         EnginePhase.sendSemanticsUpdate, const Duration(minutes: 2));
-    expect(find.textContaining('منبع‌های دارای این کالا'), findsOneWidget);
-    expect(find.text('bulk-0'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('source-all-items-toggle')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('ردیف‌های منبع (۶۰٬۰۰۰)'), findsOneWidget);
-    expect(find.text('نمایش همهٔ آیتم‌های این کالا از همهٔ منابع'),
-        findsOneWidget);
+    expect(find.textContaining('فروشنده‌ها نسبت به شهر و کالا'), findsOneWidget);
+    expect(find.byKey(const ValueKey('source-city-picker')), findsOneWidget);
+    // No per-source chips anymore: all rows of the chosen city are listed.
+    expect(find.textContaining('ردیف‌ها (۶۰٬۰۰۰)'), findsOneWidget);
+    // Every row carries its city and source on the card.
+    expect(find.textContaining('شهر: نامشخص'), findsWidgets);
+    expect(find.textContaining('منبع:'), findsWidgets);
+    // City dropdown is the single selector; «همه شهرها» is the default.
+    expect(find.text('همه شهرها'), findsOneWidget);
     expect(find.text('مالیات: خاموش'), findsOneWidget);
     await tester.tap(find.text('مالیات: خاموش'));
     await tester.pumpAndSettle();

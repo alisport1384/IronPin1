@@ -1331,11 +1331,11 @@ void main() {
             'finder-site-${finderHash('https://emptyshop.example/price')}';
         expect(c.states.containsKey(site), false);
         expect(c.availableEndpoints.any((e) => e.id == site), false);
-        // The accepted source is an ordinary route: the user can switch it off
-        // and it stays off.
+        // Sources are never disabled: asking this accepted route to go quiet
+        // is ignored, and it stays an ordinary scanning route.
         await c.setEnabled('public-telegram-ghanbari_found', false);
         await c.applyFinderAccepted();
-        expect(c.enabled, isEmpty);
+        expect(c.enabled, contains('public-telegram-ghanbari_found'));
       } finally {
         c.dispose();
       }

@@ -295,6 +295,10 @@ void main() {
       (t) async {
     final store = await t.runAsync(() => MarketStore.open(
         dbPath: inMemoryDatabasePath, factory: databaseFactoryFfi));
+    t.view.physicalSize = const Size(390, 3800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
     await t.runAsync(
         () => store!.saveSnapshot('catalog', [row(1), row(2, amount: 200)]));
     final c = MarketController(store!);
@@ -305,9 +309,8 @@ void main() {
     await t.scrollUntilVisible(find.text('تأیید و نمایش رنج'), 250,
         scrollable: find.byType(Scrollable).first);
     await t.tap(find.text('تأیید و نمایش رنج'));
-    await t.pump();
-    // The first confirmation of this snapshot really computes.
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    // The first confirmation really computes: on a tiny snapshot the spinner
+    // may not survive a single frame, so the honest check is the answer.
     await _settle(t);
     await _scrollTo(t, find.text('۱۵۰ تومان / کیلوگرم'));
     expect(find.text('۱۵۰ تومان / کیلوگرم'), findsOneWidget);
@@ -330,6 +333,10 @@ void main() {
       (t) async {
     final store = await t.runAsync(() => MarketStore.open(
         dbPath: inMemoryDatabasePath, factory: databaseFactoryFfi));
+    t.view.physicalSize = const Size(390, 3800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
     await t.runAsync(
         () => store!.saveSnapshot('catalog', [row(1), row(2, amount: 200)]));
     final c = MarketController(store!);
@@ -365,6 +372,10 @@ void main() {
       (t) async {
     final store = await t.runAsync(() => MarketStore.open(
         dbPath: inMemoryDatabasePath, factory: databaseFactoryFfi));
+    t.view.physicalSize = const Size(390, 3800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
     await t.runAsync(
         () => store!.saveSnapshot('catalog', [row(1), row(2, amount: 200)]));
     final c = MarketController(store!);

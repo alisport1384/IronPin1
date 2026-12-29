@@ -339,6 +339,10 @@ void main() {
   testWidgets(
       'refresh revisions do not restart confirmed range; city change clears stale result',
       (t) async {
+    t.view.physicalSize = const Size(390, 3600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
     final store = await t.runAsync(() => MarketStore.open(
         dbPath: inMemoryDatabasePath, factory: databaseFactoryFfi));
     final date = DateTime.now()
@@ -356,8 +360,6 @@ void main() {
                 animation: c, builder: (_, __) => RangePage(c: c)))));
     await t.tap(find.byType(ListTile).first);
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('تأیید و نمایش رنج'), 250,
-        scrollable: find.byType(Scrollable).first);
     await t.tap(find.text('تأیید و نمایش رنج'));
     // Refresh revisions keep arriving while the confirmed job is still running.
     await t.runAsync(() async {
@@ -369,9 +371,8 @@ void main() {
     });
     await _settleRange(t);
     expect(find.byType(LinearProgressIndicator), findsNothing);
-    await t.scrollUntilVisible(find.text('۱۵۰ تومان / کیلوگرم'), 200,
-        scrollable: find.byType(Scrollable).first);
-    expect(find.text('۱۵۰ تومان / کیلوگرم'), findsOneWidget);
+    expect(find.text('۱۵۰ تومان / کیلوگرم', skipOffstage: false),
+        findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.text('داده جدید رسیده است'), findsOneWidget);
     await t.runAsync(() => c.setCity('تهران'));
@@ -411,6 +412,10 @@ void main() {
   });
   testWidgets('a zero read budget still ends the spinner and never blocks data',
       (t) async {
+    t.view.physicalSize = const Size(390, 3600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
     final store = await t.runAsync(() => MarketStore.open(
         dbPath: inMemoryDatabasePath, factory: databaseFactoryFfi));
     // The rate must be inside the 48-hour confirmation window, so its real
@@ -428,8 +433,6 @@ void main() {
         home: Scaffold(body: RangePage(c: c, readTimeout: Duration.zero))));
     await t.tap(find.byType(ListTile).first);
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('تأیید و نمایش رنج'), 250,
-        scrollable: find.byType(Scrollable).first);
     await t.tap(find.text('تأیید و نمایش رنج'));
     await _settleRange(t);
     // No deadline error stands between the user and the stored data: the

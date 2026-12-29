@@ -139,7 +139,8 @@ void main() {
   testWidgets(
       'product-first range requires confirmation and pools matching local prices without overflow',
       (t) async {
-    t.view.physicalSize = const Size(360, 800);
+    // Everything on this page is built at once: no off-screen taps.
+    t.view.physicalSize = const Size(360, 4200);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);

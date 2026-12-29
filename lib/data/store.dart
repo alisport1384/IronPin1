@@ -909,15 +909,21 @@ class MarketStore {
   static const Duration refreshLockLease = Duration(minutes: 5);
   static const Duration refreshLockHeartbeat = Duration(minutes: 1);
 
+  /// [force] replaces any lease unconditionally — used for scans the user
+  /// explicitly asked for: a scan the OS killed (app swiped away, screen
+  /// off) can otherwise leave its lease behind and block the refresh button
+  /// for minutes. Background scans keep the normal, polite check.
   Future<String?> acquireRefreshLock(
-      {Duration lease = refreshLockLease}) async {
+      {Duration lease = refreshLockLease, bool force = false}) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final owner = '$now-${identityHashCode(this)}-${++_refreshLockSequence}';
     return db.transaction((tx) async {
-      final current = await tx.query('refresh_lock',
-          columns: ['owner', 'expires_at'], where: 'id=1', limit: 1);
-      if (current.isNotEmpty && (current.first['expires_at'] as int) > now) {
-        return null;
+      if (!force) {
+        final current = await tx.query('refresh_lock',
+            columns: ['owner', 'expires_at'], where: 'id=1', limit: 1);
+        if (current.isNotEmpty && (current.first['expires_at'] as int) > now) {
+          return null;
+        }
       }
       await tx.insert('refresh_lock',
           {'id': 1, 'owner': owner, 'expires_at': now + lease.inMilliseconds},

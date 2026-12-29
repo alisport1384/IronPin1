@@ -56,6 +56,12 @@ void main() {
 
   testWidgets('هر کالای کاندیددار کارت شاخص‌های خودش را دارد (باگ A)',
       (t) async {
+    // A very tall viewport: the whole page fits, so taps land without
+    // scrolling and off-screen build gaps cannot hide anything.
+    t.view.physicalSize = const Size(390, 4000);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
     final store = await t.runAsync(() => MarketStore.open(
         dbPath: inMemoryDatabasePath, factory: databaseFactoryFfi));
     await t.runAsync(() => store!.saveSnapshot('catalog', [
@@ -75,22 +81,17 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('ورق / پلیت / صفحه فولادی'));
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('تأیید و نمایش رنج'), 250,
-        scrollable: find.byType(Scrollable).first);
     await t.tap(find.text('تأیید و نمایش رنج'));
     await _settle(t);
     expect(find.textContaining('محاسبه کامل نشد'), findsNothing,
         reason: 'the confirmation must succeed even with a zero-price row');
     expect(find.textContaining('خطا'), findsNothing);
-    expect(find.textContaining('اعلام یکتای مرتبط'), findsOneWidget,
+    // The result block may sit below the fold; presence over the whole
+    // built tree is what matters, the same way the cards below are checked.
+    expect(find.textContaining('اعلام یکتای مرتبط', skipOffstage: false),
+        findsOneWidget,
         reason: 'the confirmation must produce a result at all');
-    // The cards live below the fold: scroll them into the built tree
-    // first — a SliverList only creates elements for what the viewport
-    // (plus its cache) can reach.
-    await t.scrollUntilVisible(find.textContaining('شاخص‌های همین کالا'), 250,
-        scrollable: find.byType(Scrollable).first);
-    await t.pumpAndSettle();
-    // The cards sit below the fold of the test viewport; presence is
+    // The cards sit far down the list; presence is
     // checked over the whole built tree, not only the onstage part.
     Finder built(String text) => find.textContaining(text, skipOffstage: false);
     expect(built('شاخص‌های همین کالا'), findsNWidgets(2));

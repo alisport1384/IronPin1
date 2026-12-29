@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -7,17 +5,17 @@ import 'package:ironpin/data/controller.dart';
 import 'package:ironpin/data/store.dart';
 import 'package:ironpin/ui/info_page.dart';
 
-/// The info tab: «همه خاموش» and «همه روشن» act on every source the list
-/// shows — registered, added and found by هوش جستجوگر ۲ — and sources that
-/// share one name are shown under that single name, each route with its own
-/// switch underneath.
+/// The info tab: there is no disabled source anywhere in the app — every
+/// endpoint (registered, added by hand, found by هوش جستجوگر ۲) is always
+/// enabled and always scanned; sources that share one name are shown under
+/// that single name.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(sqfliteFfiInit);
 
   testWidgets(
-      'all-off and all-on cover every listed source; one name groups '
-      'its routes under a single card', (t) async {
+      'sources can never be disabled; one name groups its routes under '
+      'a single card', (t) async {
     t.view.physicalSize = const Size(390, 844);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -48,37 +46,17 @@ void main() {
     final allIds = c.availableEndpoints.map((e) => e.id).toSet();
     expect(allIds, isNotEmpty);
 
-    Future<void> drain() => t.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)));
-
-    // همه خاموش: every listed source goes off, and the choice is stored.
-    final off = find.text('همه خاموش');
-    await t.scrollUntilVisible(off, 250,
-        scrollable: sheetScroll, maxScrolls: 40);
-    await t.tap(off);
-    await t.pumpAndSettle();
-    await drain();
-    expect(c.enabled, isEmpty,
-        reason: 'all-off must reach every available endpoint');
-    final storedOff = jsonDecode(
-        await t.runAsync(() async => (await store.setting('enabled')) ?? '') ??
-            '') as List;
-    expect(storedOff, isEmpty);
-
-    // همه روشن: the same list back on — registered, added and finder-found.
-    final on = find.text('همه روشن');
-    await t.ensureVisible(on);
-    await t.pumpAndSettle();
-    await t.tap(on);
-    await t.pumpAndSettle();
-    await drain();
+    // Every source the app knows is enabled — there is no «all off» anymore,
+    // and no per-source switch exists inside the sheet either.
     expect(c.enabled.toSet(), allIds,
-        reason: 'all-on must reach every available endpoint');
-    final storedOn = jsonDecode(
-        await t.runAsync(() async => (await store.setting('enabled')) ?? '') ??
-            '') as List;
-    expect(storedOn.toSet(), allIds);
-
+        reason: 'every available endpoint must stay enabled');
+    expect(find.text('همه خاموش'), findsNothing);
+    expect(find.text('همه روشن'), findsNothing);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('info-section-sheet')),
+            matching: find.byType(SwitchListTile)),
+        findsNothing);
     // Sources sharing a name are one card, named once, with both routes.
     final sameName = find.text('بنیان فولاد قوام مشهد');
     await t.scrollUntilVisible(sameName, 300,
@@ -91,8 +69,9 @@ void main() {
     expect(find.textContaining('t.me/s/BonyanFouladGhavam'), findsOneWidget);
     expect(
         find.textContaining('eitaa.com/bonyanfouladghavam2'), findsOneWidget);
-    expect(find.text('دریافت از این منبع'), findsNWidgets(2),
-        reason: 'each route keeps its own switch under the shared name');
+    expect(find.text('باز کردن منبع'), findsNWidgets(2),
+        reason: 'each route keeps its own link under the shared name');
     expect(t.takeException(), isNull);
   });
+
 }

@@ -24,23 +24,26 @@ class SourcesPage extends StatefulWidget {
 }
 
 class _SourcesPageState extends State<SourcesPage> {
-  static const _previewLimit = 6;
   String? _productId;
-  String? _endpointId;
+
+  /// Goods are browsed «نسبت به شهر و کالا»: the city dropdown is the one
+  /// selector on this screen; every source of the chosen city is shown,
+  /// no per-source picking anywhere.
+  String _cityFilter = '';
+  List<String> _cities = const [];
   final _search = TextEditingController();
   final _fields = <SourceField, String>{};
   Timer? _delay;
   int _run = 0;
   bool _filtering = false;
-  bool _showAllSources = false;
   List<Quote> _allRows = const [];
 
   // A refresh publishes a *new* list, even if its length has not changed.
   // Do not read a single quote on entry or re-index on progress notifications.
   List<Quote>? _snapshot;
   int _size = 0;
-  Map<String, List<Quote>>? _groups;
   Map<String, String> _names = const {};
+  bool _loadingDone = false;
   List<Quote> _rows = const [];
 
   bool get _sameArchive =>
@@ -52,6 +55,14 @@ class _SourcesPageState extends State<SourcesPage> {
     ++_run;
     _delay?.cancel();
     _filtering = false;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // The global city picked on the «اطلاعات» tab is a sensible default
+    // (the same «فروشنده نسبت به شهر» scope); this screen keeps its own.
+    _cityFilter = widget.c.selectedCity;
   }
 
   @override
@@ -70,57 +81,57 @@ class _SourcesPageState extends State<SourcesPage> {
     } else if (oldWidget.active != widget.active) {
       _cancel();
       if (widget.active) {
-        if (_groups == null) {
-          _reload();
-        } else if (_endpointId != null) {
+        if (_sameArchive && _allRows.isNotEmpty) {
           _applyFilters();
+        } else {
+          _reload();
         }
       }
     }
   }
 
-  List<Quote>? get _baseRows => _showAllSources
-      ? _allRows
-      : _endpointId == null
-          ? null
-          : _groups?[_endpointId];
-
-  void _resetEndpoint(String? id, {bool clearFilters = true}) {
-    _endpointId = id;
-    if (clearFilters) {
-      _fields.clear();
-      _search.clear();
-    }
-    _rows = _showAllSources && id == null ? _allRows : _groups?[id] ?? const [];
+  static String cityOf(Quote q) {
+    final city = q.sellerCity.trim();
+    return city.isEmpty ? 'نامشخص' : city;
   }
 
-  void _toggleAllSources(bool value) {
-    setState(() {
-      _cancel();
-      _showAllSources = value;
-      final source = _baseRows;
-      _rows = source ?? const [];
-      if (source != null) _applyFilters();
-    });
+  List<Quote> get _cityRows {
+    if (_cityFilter.isEmpty) return _allRows;
+    return [for (final q in _allRows) if (cityOf(q) == _cityFilter) q];
   }
 
   void _selectProduct(String id) {
     if (_productId == id) return;
     setState(() {
       _productId = id;
-      _showAllSources = false;
       _allRows = const [];
-      _resetEndpoint(null);
+      _cities = const [];
+      _resetRows();
       _reload();
+    });
+  }
+
+  void _resetRows() {
+    _allRows = const [];
+    _cities = const [];
+    _rows = const [];
+    _loadingDone = false;
+  }
+
+  void _selectCity(String? city) {
+    if (city == null || city == _cityFilter) return;
+    setState(() {
+      _cancel();
+      _cityFilter = city;
+      _applyFilters();
     });
   }
 
   void _reload() {
     _cancel();
-    _groups = null;
     _names = const {};
-    _allRows = const [];
-    _rows = const [];
+    _loadingDone = false;
+    _resetRows();
     _snapshot = widget.c.quotes;
     _size = _snapshot!.length;
     if (widget.active) unawaited(_load(_run, _snapshot!, _productId!));
@@ -145,34 +156,33 @@ class _SourcesPageState extends State<SourcesPage> {
     }, () => _cancelled(run));
     if (_cancelled(run)) return;
     final allRows = [for (final rows in groups.values) ...rows];
+    final cities = <String>{for (final q in allRows) cityOf(q)}.toList()
+      ..sort((a, b) {
+        // «نامشخص» always last, the rest alphabetical.
+        if (a == 'نامشخص') return 1;
+        if (b == 'نامشخص') return -1;
+        return a.compareTo(b);
+      });
+    final keptCity = _cityFilter.isEmpty || cities.contains(_cityFilter)
+        ? _cityFilter
+        : '';
     setState(() {
-      _groups = groups;
       _names = names;
       _allRows = allRows;
-      if (!_showAllSources && !groups.containsKey(_endpointId)) {
-        _resetEndpoint(null);
-      }
-      _rows = _baseRows ?? const [];
+      _cities = cities;
+      _cityFilter = keptCity;
+      _rows = _cityRows;
+      _loadingDone = true;
     });
-    if (_showAllSources || _endpointId != null) _applyFilters();
-  }
-
-  void _selectEndpoint(String id) {
-    if (_endpointId == id && !_showAllSources) return;
-    setState(() {
-      _cancel();
-      _showAllSources = false;
-      _resetEndpoint(id, clearFilters: false);
-      _applyFilters();
-    });
+    _applyFilters();
   }
 
   void _applyFilters({bool typing = false}) {
     _cancel();
-    final source = _baseRows!;
+    final source = _cityRows;
     final query = _search.text.trim();
     if (query.isEmpty && _fields.isEmpty) {
-      _rows = source;
+      setState(() => _rows = source);
       return;
     }
     _filtering = true;
@@ -190,25 +200,13 @@ class _SourcesPageState extends State<SourcesPage> {
     });
   }
 
-  Future<void> _pickSource() async {
-    final groups = _groups!;
-    final value = await pickSourceValue(context,
-        title: 'انتخاب منبع',
-        values: groups.keys,
-        names: _names,
-        selected: _endpointId,
-        allowAll: false);
-    if (!mounted || !identical(groups, _groups) || value == null) return;
-    _selectEndpoint(value);
-  }
-
   Future<void> _pickField(SourceField field) async {
-    final source = _baseRows!;
+    final source = _cityRows;
     final value = await pickSourceValue(context,
         title: field.label,
         values: source.map(field.read),
         selected: _fields[field]);
-    if (!mounted || !identical(source, _baseRows) || value == null) {
+    if (!mounted || !identical(source, _cityRows) || value == null) {
       return;
     }
     setState(() {
@@ -224,7 +222,6 @@ class _SourcesPageState extends State<SourcesPage> {
   @override
   Widget build(BuildContext context) {
     if (!widget.active) return const SizedBox.shrink();
-    final groups = _groups;
     final rows = _rows;
     return CustomScrollView(
       key: const PageStorageKey('source-browser'),
@@ -241,10 +238,8 @@ class _SourcesPageState extends State<SourcesPage> {
                         .titleLarge
                         ?.copyWith(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 4),
-                const Text(
-                  'فقط ردیف‌هایی که روی این دستگاه از منبع دریافت شده‌اند؛ قیمت یا مشخصات بیرون از منبع ساخته نمی‌شود.',
-                  style: TextStyle(fontSize: 12, color: muted),
-                ),
+                const Text('فقط ردیف‌های دریافتی همین دستگاه.',
+                    style: TextStyle(fontSize: 12, color: muted)),
                 const SizedBox(height: 14),
                 const Text('کالا',
                     style: TextStyle(fontWeight: FontWeight.w700)),
@@ -265,69 +260,63 @@ class _SourcesPageState extends State<SourcesPage> {
                 const SizedBox(height: 4),
                 TaxChip(c: widget.c),
                 const SizedBox(height: 8),
-                if (widget.c.quotes.isEmpty ||
-                    (groups != null && groups.isEmpty))
-                  _notice(
-                      'برای این کالا هنوز ردیف دریافت‌شده‌ای در آرشیو دستگاه نیست.')
-                else if (_productId == null)
+                if (_productId == null)
                   _notice('برای دیدن منابع، یک کالا را انتخاب کنید.')
-                else if (groups == null) ...[
+                else if (!_loadingDone) ...[
                   _sectionLabel('در حال یافتن منابع…'),
                   const SizedBox(height: 8),
                   const LinearProgressIndicator(),
+                ] else if (_allRows.isEmpty) ...[
+                  _notice(
+                      'برای این کالا هنوز ردیف دریافت‌شده‌ای در آرشیو دستگاه نیست.'),
                 ] else ...[
-                  _sectionLabel(
-                      'منبع‌های دارای این کالا (${fmt(groups.length)})'),
+                  _sectionLabel('فروشنده‌ها نسبت به شهر و کالا'),
                   const SizedBox(height: 7),
-                  _sourceChoices(groups),
-                  SwitchListTile(
-                    key: const ValueKey('source-all-items-toggle'),
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text(
-                        'نمایش همهٔ آیتم‌های این کالا از همهٔ منابع'),
-                    subtitle:
-                        const Text('خاموش: نمایش آیتم‌های منبع انتخاب‌شده'),
-                    value: _showAllSources,
-                    onChanged: _toggleAllSources,
-                  ),
-                  if (_endpointId == null && !_showAllSources) ...[
-                    const SizedBox(height: 8),
-                    _notice(
-                        'یک منبع را انتخاب کنید تا مشخصات همان کالا نمایش داده شود.'),
-                  ] else ...[
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: _search,
-                      key: const ValueKey('source-spec-search'),
-                      decoration: const InputDecoration(
-                        labelText: 'جست‌وجو در مشخصات و نام محصول',
-                        hintText: 'مثلاً سایز، ضخامت، کارخانه یا نوع',
-                        prefixIcon: Icon(Icons.search),
-                        isDense: true,
-                      ),
-                      onChanged: (_) =>
-                          setState(() => _applyFilters(typing: true)),
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('source-city-picker'),
+                    isExpanded: true,
+                    value: _cityFilter,
+                    decoration: const InputDecoration(
+                      labelText: 'شهر فروشنده',
+                      isDense: true,
                     ),
-                    const SizedBox(height: 9),
-                    Row(children: [
-                      Expanded(child: _filterButton(SourceField.factory)),
-                      const SizedBox(width: 8),
-                      Expanded(child: _filterButton(SourceField.location)),
-                    ]),
-                    const SizedBox(height: 9),
-                    _filterButton(SourceField.city),
-                    const SizedBox(height: 9),
-                    _filterButton(SourceField.title),
-                    const SizedBox(height: 12),
-                    if (_filtering)
-                      const LinearProgressIndicator()
-                    else ...[
-                      _sectionLabel('ردیف‌های منبع (${fmt(rows.length)})'),
-                      const SizedBox(height: 7),
-                      if (rows.isEmpty)
-                        _notice('با این فیلترها ردیفی پیدا نشد.'),
+                    items: [
+                      const DropdownMenuItem(
+                          value: '', child: Text('همه شهرها')),
+                      for (final city in _cities)
+                        DropdownMenuItem(value: city, child: Text(city)),
                     ],
+                    onChanged: _selectCity,
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _search,
+                    key: const ValueKey('source-spec-search'),
+                    decoration: const InputDecoration(
+                      labelText: 'جست‌وجو در مشخصات و نام محصول',
+                      hintText: 'مثلاً سایز، ضخامت، کارخانه یا نوع',
+                      prefixIcon: Icon(Icons.search),
+                      isDense: true,
+                    ),
+                    onChanged: (_) =>
+                        setState(() => _applyFilters(typing: true)),
+                  ),
+                  const SizedBox(height: 9),
+                  Row(children: [
+                    Expanded(child: _filterButton(SourceField.factory)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _filterButton(SourceField.location)),
+                  ]),
+                  const SizedBox(height: 9),
+                  _filterButton(SourceField.title),
+                  const SizedBox(height: 12),
+                  if (_filtering)
+                    const LinearProgressIndicator()
+                  else ...[
+                    _sectionLabel('ردیف‌ها (${fmt(rows.length)})'),
+                    const SizedBox(height: 7),
+                    if (rows.isEmpty)
+                      _notice('برای این شهر ردیفی پیدا نشد.'),
                   ],
                 ],
               ],
@@ -346,32 +335,6 @@ class _SourcesPageState extends State<SourcesPage> {
           ),
       ],
     );
-  }
-
-  Widget _sourceChoices(Map<String, List<Quote>> groups) {
-    // Keep the header bounded even with thousands of discovered sources.
-    final ids = groups.keys.take(_previewLimit).toList();
-    final selected = _endpointId;
-    if (selected != null && !ids.contains(selected)) ids.last = selected;
-    ids.sort((a, b) => (_names[a] ?? a).compareTo(_names[b] ?? b));
-    return Wrap(spacing: 7, runSpacing: 7, children: [
-      for (final id in ids)
-        ChoiceChip(
-          avatar: Icon(Icons.storefront_outlined,
-              size: 16, color: id == selected ? teal : muted),
-          label: Text(_names[id] ?? id,
-              maxLines: 1, overflow: TextOverflow.ellipsis),
-          selected: id == selected,
-          onSelected: (_) => _selectEndpoint(id),
-        ),
-      if (groups.length > _previewLimit)
-        OutlinedButton.icon(
-          key: const ValueKey('source-picker-all'),
-          onPressed: _pickSource,
-          icon: const Icon(Icons.search, size: 17),
-          label: Text('همهٔ منابع (${fmt(groups.length)})'),
-        ),
-    ]);
   }
 
   Widget _filterButton(SourceField field) => InkWell(
@@ -415,6 +378,10 @@ class _SourcesPageState extends State<SourcesPage> {
     final dateLabelText = q.sourceDateRaw.trim().isEmpty
         ? 'تاریخ منبع اعلام نشده • دریافت روی دستگاه: ${dateLabel(q.fetchedAt)}'
         : 'تاریخ منبع: ${q.sourceDateRaw}';
+    final city = cityOf(q);
+    final sourceName = _names[q.endpoint];
+    final resolvedSource =
+        (sourceName == null || sourceName.isEmpty) ? q.seller : sourceName;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 9),
@@ -429,6 +396,8 @@ class _SourcesPageState extends State<SourcesPage> {
             spacing: 6,
             runSpacing: 6,
             children: [
+              _factChip('شهر', city),
+              _factChip('منبع', resolvedSource.isEmpty ? q.endpoint : resolvedSource),
               for (final entry in facts.entries)
                 if (entry.value.isNotEmpty) _factChip(entry.key, entry.value),
             ],
@@ -453,15 +422,16 @@ class _SourcesPageState extends State<SourcesPage> {
                   q.loadingCity
                 ].where((e) => e.isNotEmpty).join('، ')}',
                 style: const TextStyle(fontSize: 11, color: muted)),
-          if (q.sourceUrl.isNotEmpty)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                onPressed: () => openLink(context, q.sourceUrl),
-                icon: const Icon(Icons.open_in_new, size: 16),
-                label: const Text('بازکردن ردیف منبع'),
-              ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton.icon(
+              onPressed: q.sourceUrl.isEmpty
+                  ? null
+                  : () => openLink(context, q.sourceUrl),
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: const Text('باز کردن منبع'),
             ),
+          ),
         ]),
       ),
     );

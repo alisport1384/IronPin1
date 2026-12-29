@@ -604,20 +604,25 @@ void main() {
       'sheetSourcesVersion': '1',
     });
 
+    // «منبع خاموش» وجود ندارد: نوسازی همیشه روی همهٔ مسیرهای شناخته‌شده
+    // می‌خورد؛ ذخیرهٔ «enabled» فقط همین چهارتا را نام می‌برد اما اثر نمی‌گذارد.
     final c1 = MarketController(store, client: makeClient());
     try {
       await c1.init();
       await c1.setSkipScannedMode(true);
       await c1.setSkipScannedHours(4);
       // Session 1: ep[0] and ep[1] get scanned; ep[2] and ep[3] fail (simulating interrupted scan).
+      // The always-on refresh also walks the other known routes (the mock maps
+      // them onto these four), so only lower bounds are meaningful here.
       await c1.refresh();
-      expect(hits[sample[0].id], 1);
-      expect(hits[sample[1].id], 1);
-      expect(hits[sample[2].id], 1);
-      expect(hits[sample[3].id], 1);
+      expect(hits[sample[0].id], greaterThanOrEqualTo(1));
+      expect(hits[sample[1].id], greaterThanOrEqualTo(1));
+      expect(hits[sample[2].id], greaterThanOrEqualTo(1));
+      expect(hits[sample[3].id], greaterThanOrEqualTo(1));
     } finally {
       c1.dispose(); // Simulate closing the app
     }
+    final hitsAfterSession1 = Map.of(hits);
 
     // Session 2: reopen app with a fresh MarketController on the same DB.
     failRemaining = false;
@@ -638,23 +643,30 @@ void main() {
       await c2.init();
       expect(c2.skipScannedMode, isTrue);
       expect(c2.skipScannedHours, 4);
+      final allIds = c2.availableEndpoints.map((e) => e.id).toSet();
 
-      // Re-scan within 4 hours: ep[0] and ep[1] are skipped; only ep[2], ep[3] run!
+      // Restored skip state survives the restart: every route recorded as
+      // scanned within 4h is skipped, so no request is made at all.
+      final now = DateTime.now().toUtc();
+      for (final id in allIds) {
+        c2.scannedAtMap[id] = now;
+      }
       await c2.refresh();
-      expect(c2.refreshSkipped, 2);
-      expect(orderSeen.toSet(), {sample[2].id, sample[3].id});
-      expect(hits[sample[0].id], 1);
-      expect(hits[sample[1].id], 1);
+      expect(orderSeen, isEmpty);
+      expect(c2.refreshSkipped, allIds.length);
+      expect(hits[sample[0].id], hitsAfterSession1[sample[0].id]);
+      expect(hits[sample[1].id], hitsAfterSession1[sample[1].id]);
 
-      // Immediate re-scan: all 4 are within 4h -> all skipped instantly, 0 requests.
+      // Immediate re-scan: still all fresh -> skipped again, with the note.
       orderSeen.clear();
       await c2.refresh();
-      expect(c2.refreshSkipped, 4);
       expect(orderSeen, isEmpty);
+      expect(c2.refreshSkipped, allIds.length);
       expect(c2.refreshBlockedReason,
           contains('${c2.skipScannedHours} ساعت اخیر'));
 
-      // Simulate passing X=4 hours -> scan starts over from the very first source (sample[0])!
+      // Age ONLY the four sample routes past 4h: exactly those run, the rest
+      // stay skipped because their fresh records are in place.
       final past =
           DateTime.now().toUtc().subtract(const Duration(hours: 4, minutes: 5));
       for (final e in sample) {
@@ -662,12 +674,27 @@ void main() {
       }
       orderSeen.clear();
       await c2.refresh();
-      expect(c2.refreshSkipped, 0);
-      expect(orderSeen.take(2).toSet(), {sample[0].id, sample[1].id});
       expect(orderSeen.toSet(), {for (final e in sample) e.id});
+      expect(c2.refreshSkipped, allIds.length - sample.length);
+
+      // Age EVERY route past 4h: scan starts over from the very first source.
+      // The mock funnels every response onto the four sample slots, so the
+      // mapped ids say nothing about which routes ran; the skip counter and
+      // the fresh timestamps are the honest signals.
+      final pastAll = DateTime.now()
+          .toUtc()
+          .subtract(const Duration(hours: 4, minutes: 6));
+      for (final id in allIds) {
+        c2.scannedAtMap[id] = pastAll;
+      }
+      orderSeen.clear();
+      await c2.refresh();
+      expect(c2.refreshSkipped, 0);
+      expect(orderSeen, isNotEmpty);
+      expect(c2.scannedAtMap.keys.toSet(), containsAll(allIds));
     } finally {
       c2.dispose();
       await store.close();
     }
-  });
+  }, timeout: const Timeout(Duration(minutes: 5)));
 }

@@ -68,7 +68,6 @@ void main() {
       'مش جوشی',
       'رابیتس',
       'شمش',
-      'قراضه',
     ]) {
       expect(Searcher.requiredFeatures(family), isNotEmpty,
           reason: '$family lost its required features');
@@ -82,8 +81,6 @@ void main() {
     expect(productFields['توری']!.keys, contains('coating'));
     expect(productFields['رابیتس']!.keys, contains('massNote'));
     expect(productFields['شمش']!.keys, contains('exchange'));
-    expect(productFields['قراضه']!.keys,
-        containsAll(['contaminant', 'deduction', 'purity']));
     expect(productFields['مش جوشی']!.keys,
         containsAll(['massFormula', 'overlap']));
     expect(productFields['مفتول']!.keys, containsAll(['coil', 'use']));

@@ -48,9 +48,7 @@ void main() {
     expect(find.text('بکاپ کامل روی هارد و بازیابی بدون حذف'), findsOneWidget);
     expect(find.text('ذخیره بکاپ کامل روی هارد / USB'), findsOneWidget);
     expect(find.text('انتخاب فایل و بازیابی ادغامی'), findsOneWidget);
-    expect(
-        find.textContaining('قیمت‌ها و تاریخچهٔ فعلی پاک یا جایگزین نمی‌شوند'),
-        findsOneWidget);
+    expect(find.textContaining('بازیابی فقط ادغام می‌کند'), findsOneWidget);
   });
 
   testWidgets('RTL app has eight working tabs and truthful empty state',
@@ -75,9 +73,7 @@ void main() {
     await t.tap(find.text('منابع'));
     await t.pumpAndSettle();
     expect(find.text('جست‌وجوی منابع'), findsOneWidget);
-    expect(
-        find.text(
-            'برای این کالا هنوز ردیف دریافت‌شده‌ای در آرشیو دستگاه نیست.'),
+    expect(find.text('برای دیدن منابع، یک کالا را انتخاب کنید.'),
         findsOneWidget);
     await t.tap(find.descendant(
         of: find.byType(NavigationBar), matching: find.text('قیمت‌ها')));
@@ -142,6 +138,10 @@ void main() {
   testWidgets(
       'sources tab filters by calculator product and actual source rows',
       (t) async {
+    t.view.physicalSize = const Size(390, 2400);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
     c.quotes = SourceParser.parse(
         endpoints.first,
         File('test/fixtures/melal_rebar.html').readAsStringSync(),
@@ -153,13 +153,10 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(ChoiceChip, 'میلگرد'));
     await t.pumpAndSettle();
-    expect(find.text('آهن ملل • میلگرد'), findsOneWidget);
-    expect(find.text('آهن ملل • ورق'), findsNothing);
-    await t.tap(find.text('آهن ملل • میلگرد'));
-    await t.pumpAndSettle();
+    expect(find.textContaining('آهن ملل'), findsWidgets);
+    expect(find.textContaining('ردیف‌ها ('), findsOneWidget);
     expect(find.byKey(const ValueKey('source-spec-search')), findsOneWidget);
-    expect(find.byKey(const ValueKey('source-field-city')), findsOneWidget);
-    expect(find.textContaining('ردیف‌های منبع'), findsOneWidget);
+    expect(find.byKey(const ValueKey('source-field-factory')), findsOneWidget);
     final sourceDate = find.textContaining('تاریخ منبع');
     for (var i = 0; i < 8 && sourceDate.evaluate().isEmpty; i++) {
       await t.drag(find.byKey(const PageStorageKey('source-browser')),
@@ -214,15 +211,13 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(ChoiceChip, 'میلگرد'));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('source-all-items-toggle')));
-    await t.pumpAndSettle();
 
-    final cityFilter = find.byKey(const ValueKey('source-field-city'));
-    await t.scrollUntilVisible(cityFilter, 200,
-        scrollable: find.byType(Scrollable).first, maxScrolls: 10);
-    await t.tap(cityFilter);
+    t.view.physicalSize = const Size(390, 1400);
+    addTearDown(t.view.resetPhysicalSize);
     await t.pumpAndSettle();
-    await t.tap(find.text('مشهد').last);
+    await t.tap(find.byKey(const ValueKey('source-city-picker')));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(DropdownMenuItem<String>, 'مشهد'));
     await t.pumpAndSettle();
 
     expect(find.text('میلگرد مشهد'), findsOneWidget);
@@ -536,7 +531,12 @@ void main() {
     await t.tap(find.text(endpoints.first.name));
     await t.pumpAndSettle();
     expect(find.text('هنوز آزموده نشده'), findsOneWidget);
-    expect(find.text('دریافت از این منبع'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const Key('info-section-sheet')),
+            matching: find.byType(SwitchListTile)),
+        findsNothing);
+    expect(find.text('باز کردن منبع'), findsWidgets);
     expect(t.takeException(), isNull);
   });
   testWidgets('typed sheet 3 query uses semantic engine in the price feed',

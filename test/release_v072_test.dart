@@ -74,7 +74,7 @@ String semanticTable(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(sqfliteFfiInit);
-  test('new source migration preserves old OFF choices and only runs once',
+  test('no disabled source: every known route is enabled on every start',
       () async {
     final store = await MarketStore.open(
         dbPath: inMemoryDatabasePath, factory: databaseFactoryFfi);
@@ -91,15 +91,20 @@ void main() {
     }
     final c = MarketController(store);
     await c.init();
-    expect(c.enabled, {'melal-rebar', ...mashhadV072EndpointIds});
+    // Every known route — registered ones and the mashhad additions — is on,
+    // regardless of what a stored setting or a requested opt-out says.
+    expect(c.enabled, endpoints.map((e) => e.id).toSet());
+    expect(c.enabled, containsAll(mashhadV072EndpointIds));
     expect(c.selectedCity, 'مشهد');
     expect(c.loggingEnabled, false);
     await c.setEnabled('rahsakht-wire', false);
+    expect(c.enabled, contains('rahsakht-wire'));
     c.dispose();
     final c2 = MarketController(store);
     await c2.init();
-    expect(c2.enabled.contains('rahsakht-wire'), false);
-    expect(c2.enabled.contains('melal-sheet'), false);
+    // Sources are never disabled: a stored or requested "off" is lifted.
+    expect(c2.enabled.contains('rahsakht-wire'), true);
+    expect(c2.enabled.contains('melal-sheet'), true);
     c2.dispose();
     await store.close();
   });

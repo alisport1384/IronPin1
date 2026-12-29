@@ -169,7 +169,7 @@ void main() {
       c.dispose();
       final second = MarketController(store);
       await second.init();
-      expect(second.enabled.contains('telegram-mashhad'), isFalse);
+      expect(second.enabled.contains('telegram-mashhad'), isTrue);
       second.dispose();
     } finally {
       await store.close();
