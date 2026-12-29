@@ -60,11 +60,13 @@ void main() {
     try {
       final held = await store.acquireRefreshLock();
       expect(held, isNotNull);
-      await c.refresh();
+      // A tap passes forceLock: true by default and starts the scan NOW,
+      // overriding a stale polite lease; the polite path asks and explains.
+      await c.refresh(forceLock: false);
       expect(c.refreshBlockedReason, isNotEmpty);
       expect(c.refreshBlockedReason, contains('نوسازی دیگری'));
       await store.releaseRefreshLock(held!);
-      await c.refresh();
+      await c.refresh(forceLock: false);
       expect(c.refreshBlockedReason, isEmpty);
     } finally {
       c.dispose();
