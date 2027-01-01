@@ -51,7 +51,7 @@ void main() {
       print('WORKER_ROWS=${await worker.query('settings')}');
       expect(transactionError, isNull);
     } finally {
-      release.complete();
+      if (!release.isCompleted) release.complete();
       await worker?.close();
       await ui?.close();
       await dir.delete(recursive: true);
