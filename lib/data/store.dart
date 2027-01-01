@@ -111,6 +111,10 @@ class MarketStore {
     final db = await f.openDatabase(p,
         options: OpenDatabaseOptions(
             version: 8,
+            // UI and WorkManager are separate Flutter isolates but share the
+            // native single-instance connection. Never roll back the owner's
+            // active transaction merely because another isolate reopened it.
+            rollbackActiveTransactionOnOpen: false,
             onConfigure: _configureConnection,
             onCreate: (db, version) async {
               await db.execute(

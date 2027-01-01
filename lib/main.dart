@@ -52,7 +52,7 @@ class IronPinApp extends StatelessWidget {
               backgroundColor: ink,
               foregroundColor: Colors.white,
               elevation: 0),
-          cardTheme: CardTheme(
+          cardTheme: CardThemeData(
               color: Colors.white,
               elevation: 0,
               shape: RoundedRectangleBorder(
@@ -89,6 +89,7 @@ class _BootstrapState extends State<Bootstrap> {
   MarketController? controller;
   Object? error;
   bool recovering = false;
+  bool starting = false;
   @override
   void initState() {
     super.initState();
@@ -123,6 +124,10 @@ class _BootstrapState extends State<Bootstrap> {
   }
 
   Future<void> start() async {
+    // A retry tap must not open the same single-instance database twice while
+    // the first startup is still configuring it.
+    if (starting) return;
+    starting = true;
     setState(() => error = null);
     try {
       final store = await MarketStore.open();
@@ -141,6 +146,9 @@ class _BootstrapState extends State<Bootstrap> {
     } catch (e, stack) {
       AppLogger.instance.capture(e, stack, section: 'startup');
       if (mounted) setState(() => error = e);
+    } finally {
+      starting = false;
+      if (mounted) setState(() {});
     }
   }
 

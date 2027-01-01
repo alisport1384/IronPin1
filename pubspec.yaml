@@ -3,7 +3,7 @@ description: Persian iron market monitor with on-device source refresh and histo
 publish_to: none
 version: 0.9.38+60
 environment:
-  sdk: '>=3.5.0 <4.0.0'
+  sdk: '^3.10.0'
 dependencies:
   flutter:
     sdk: flutter
@@ -11,16 +11,23 @@ dependencies:
     sdk: flutter
   html: 0.15.4
   http: 1.2.2
-  sqflite: 2.3.3+1
-  path: 1.9.0
+  sqflite: 2.4.1
+  sqflite_android: 2.4.1
+  sqflite_darwin: 2.4.1+1
+  sqflite_platform_interface: 2.4.0
+  sqflite_common: 2.5.8
+  path: 1.9.1
   url_launcher: 6.3.0
+  # Keep the Java implementation used by the previous Android build. The
+  # latest 6.3.x Android package requires a newer Kotlin Gradle plugin API.
+  url_launcher_android: 6.3.14
   shamsi_date: 1.0.4
-  workmanager: 0.5.2
+  workmanager: 0.7.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: 4.0.0
-  sqflite_common_ffi: 2.3.3
+  sqflite_common_ffi: 2.4.0+3
 flutter:
   uses-material-design: true
   assets:
