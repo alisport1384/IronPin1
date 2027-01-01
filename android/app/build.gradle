@@ -17,22 +17,6 @@ android {
         ? 'arm64-v8a'
         : buildTargetPlatform.contains('x64') ? 'x86_64' : 'armeabi-v7a'
 
-    // A stable key keeps a new build installable over the previous one, so the
-    // local archive is never lost to an uninstall. Supplied through the
-    // environment (see tool/sign_env.sh); without it the debug key is used, as
-    // before, and nothing machine-specific is stored in the source.
-    def releaseStore = System.getenv('IRONPIN_KEYSTORE')
-    signingConfigs {
-        if (releaseStore != null) {
-            release {
-                storeFile file(releaseStore)
-                storePassword System.getenv('IRONPIN_STORE_PASSWORD')
-                keyAlias System.getenv('IRONPIN_KEY_ALIAS')
-                keyPassword System.getenv('IRONPIN_KEY_PASSWORD')
-            }
-        }
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
@@ -71,13 +55,6 @@ android {
         }
     }
 
-    buildTypes {
-        release {
-            signingConfig = releaseStore != null
-                ? signingConfigs.release
-                : signingConfigs.debug
-        }
-    }
 }
 
 dependencies {
