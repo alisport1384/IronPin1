@@ -70,19 +70,21 @@ jobs:
 
       # The constrained local sandbox needs small Gradle limits. Hosted runners
       # have enough memory for debug packaging and Kotlin compilation, so raise
-      # the heap and metaspace only in CI and leave local settings unchanged.
+      # the heap, metaspace and direct memory only in CI and leave local settings
+      # unchanged. APK packaging reads native libraries into memory.
       - name: Configure hosted-runner Gradle memory
         run: |
-          sed -i -E 's/-Xmx[0-9]+m/-Xmx2048m/; s/-XX:MaxMetaspaceSize=[0-9]+m/-XX:MaxMetaspaceSize=768m/' android/gradle.properties
-          grep -Fq -- '-Xmx2048m' android/gradle.properties
-          grep -Fq -- '-XX:MaxMetaspaceSize=768m' android/gradle.properties
+          sed -i -E 's/-Xmx[0-9]+m/-Xmx4096m/; s/-XX:MaxMetaspaceSize=[0-9]+m/-XX:MaxMetaspaceSize=1024m/; s/-XX:MaxDirectMemorySize=[0-9]+m/-XX:MaxDirectMemorySize=512m/' android/gradle.properties
+          grep -Fq -- '-Xmx4096m' android/gradle.properties
+          grep -Fq -- '-XX:MaxMetaspaceSize=1024m' android/gradle.properties
+          grep -Fq -- '-XX:MaxDirectMemorySize=512m' android/gradle.properties
 
       # Each runner builds only its requested architecture. Debug builds use
       # Android's debug signing key; no release key or release signing job is
       # involved in this workflow.
       - name: Build ${{ matrix.abi }} debug APK
         run: |
-          flutter build apk --debug --target-platform "$TARGET"
+          flutter build apk --debug --target-platform "$TARGET" --verbose
           cp build/app/outputs/flutter-apk/app-debug.apk "$ABI-debug.apk"
 
       - name: Verify ${{ matrix.abi }}, version, OCR and debug signature
