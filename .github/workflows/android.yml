@@ -68,6 +68,14 @@ jobs:
           cache: true
       - run: flutter pub get
 
+      # The constrained local sandbox needs a small metaspace cap. Hosted
+      # runners compile WorkManager/Kotlin with more classes, so raise it only
+      # in CI and leave the local build setting unchanged.
+      - name: Configure hosted-runner Gradle memory
+        run: |
+          sed -i -E 's/-XX:MaxMetaspaceSize=[0-9]+m/-XX:MaxMetaspaceSize=768m/' android/gradle.properties
+          grep -Fq -- '-XX:MaxMetaspaceSize=768m' android/gradle.properties
+
       # Gradle sets ndk.abiFilters from the target. --split-per-abi would
       # conflict with that filter. Each runner has its own app-release.apk.
       - name: Build ${{ matrix.abi }} release APK
