@@ -68,12 +68,13 @@ jobs:
           cache: true
       - run: flutter pub get
 
-      # The constrained local sandbox needs a small metaspace cap. Hosted
-      # runners compile WorkManager/Kotlin with more classes, so raise it only
-      # in CI and leave the local build setting unchanged.
+      # The constrained local sandbox needs small Gradle limits. Hosted runners
+      # have enough memory for debug packaging and Kotlin compilation, so raise
+      # the heap and metaspace only in CI and leave local settings unchanged.
       - name: Configure hosted-runner Gradle memory
         run: |
-          sed -i -E 's/-XX:MaxMetaspaceSize=[0-9]+m/-XX:MaxMetaspaceSize=768m/' android/gradle.properties
+          sed -i -E 's/-Xmx[0-9]+m/-Xmx2048m/; s/-XX:MaxMetaspaceSize=[0-9]+m/-XX:MaxMetaspaceSize=768m/' android/gradle.properties
+          grep -Fq -- '-Xmx2048m' android/gradle.properties
           grep -Fq -- '-XX:MaxMetaspaceSize=768m' android/gradle.properties
 
       # Each runner builds only its requested architecture. Debug builds use
